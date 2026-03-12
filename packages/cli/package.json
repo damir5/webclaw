@@ -1,0 +1,52 @@
+{
+  "name": "webclaw",
+  "version": "0.1.0",
+  "description": "WebClaw local CLI and daemon",
+  "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/kuroko1t/webclaw",
+    "directory": "packages/cli"
+  },
+  "homepage": "https://github.com/kuroko1t/webclaw#readme",
+  "keywords": [
+    "webclaw",
+    "browser-agent",
+    "chrome-extension",
+    "cli",
+    "daemon"
+  ],
+  "bin": {
+    "webclaw": "dist/cli.js",
+    "webclawd": "dist/daemon-entry.js"
+  },
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "skills"
+  ],
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsc --watch",
+    "clean": "rm -rf dist .turbo",
+    "test": "vitest run",
+    "test:unit": "vitest run"
+  },
+  "dependencies": {
+    "webclaw-mcp": "workspace:*",
+    "webclaw-shared": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "typescript": "^5.5.0",
+    "vitest": "^2.1.0"
+  }
+}

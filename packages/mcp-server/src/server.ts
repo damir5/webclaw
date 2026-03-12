@@ -10,8 +10,9 @@ import { readFileSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ERROR_RECOVERY } from 'webclaw-shared';
-import type { BridgeMessage, BridgeMethod, ErrorCode } from 'webclaw-shared';
+import type { ErrorCode } from 'webclaw-shared';
 import { WebSocketClient } from './ws-client.js';
+import { WebClawSession } from './session.js';
 
 /** Format an error response with recovery suggestions */
 function formatErrorResponse(payload: unknown): {
@@ -39,52 +40,7 @@ export function createWebClawServer(options: { wsClient: WebSocketClient }): Mcp
   });
 
   const wsClient = options.wsClient;
-
-  // --- Session tab auto-assignment ---
-  // Each MCP session gets its own dedicated browser tab, preventing
-  // multiple sessions from stomping on each other's active tab.
-  let sessionTabId: number | null = null;
-
-  /** Resolve tabId: user-specified > session tab > auto-create new tab */
-  async function resolveTabId(requestedTabId?: number): Promise<number> {
-    if (requestedTabId !== undefined) return requestedTabId;
-    if (sessionTabId !== null) return sessionTabId;
-    const response = await wsClient.requestWithRetry('newTab', {});
-    if (response.type === 'error') {
-      throw new Error('Failed to create session tab');
-    }
-    const result = response.payload as { tabId: number };
-    sessionTabId = result.tabId;
-    return sessionTabId;
-  }
-
-  /**
-   * Send a request using the session tab, with TAB_NOT_FOUND recovery.
-   * If the session tab was closed externally, auto-creates a new one and retries.
-   */
-  async function requestWithSessionTab(
-    method: BridgeMethod,
-    params: Record<string, unknown>,
-    requestedTabId?: number
-  ): Promise<BridgeMessage> {
-    const resolvedTabId = await resolveTabId(requestedTabId);
-    const response = await wsClient.requestWithRetry(method, { ...params, tabId: resolvedTabId });
-
-    if (
-      response.type === 'error' &&
-      requestedTabId === undefined &&
-      sessionTabId !== null
-    ) {
-      const errorObj = response.payload as { code?: string };
-      if (errorObj?.code === 'TAB_NOT_FOUND') {
-        sessionTabId = null;
-        const newTabId = await resolveTabId(requestedTabId);
-        return wsClient.requestWithRetry(method, { ...params, tabId: newTabId });
-      }
-    }
-
-    return response;
-  }
+  const session = new WebClawSession(wsClient);
 
   // --- Tool: navigate_to ---
   server.tool(
@@ -95,7 +51,7 @@ export function createWebClawServer(options: { wsClient: WebSocketClient }): Mcp
       tabId: z.number().int().optional().describe('Target tab ID (defaults to active tab)'),
     },
     async ({ url, tabId }) => {
-      const response = await requestWithSessionTab('navigate', { url }, tabId);
+      const response = await session.requestWithSessionTab('navigate', { url }, tabId);
       if (response.type === 'error') {
         return formatErrorResponse(response.payload);
       }
@@ -116,7 +72,7 @@ export function createWebClawServer(options: { wsClient: WebSocketClient }): Mcp
       interactiveOnly: z.boolean().optional().describe('Only include interactive elements (buttons, links, inputs) and their structural ancestors. Useful for large pages where you need to find clickable elements without token overflow.'),
     },
     async ({ tabId, focusRegion, interactiveOnly }) => {
-      const response = await requestWithSessionTab('snapshot', { focusRegion, interactiveOnly }, tabId);
+      const response = await session.requestWithSessionTab('snapshot', { focusRegion, interactiveOnly }, tabId);
       if (response.type === 'error') {
         return formatErrorResponse(response.payload);
       }
@@ -140,7 +96,7 @@ export function createWebClawServer(options: { wsClient: WebSocketClient }): Mcp
       tabId: z.number().int().optional().describe('Target tab ID'),
     },
     async ({ ref, snapshotId, tabId }) => {
-      const response = await requestWithSessionTab('click', { ref, snapshotId }, tabId);
+      const response = await session.requestWithSessionTab('click', { ref, snapshotId }, tabId);
       if (response.type === 'error') {
         return formatErrorResponse(response.payload);
       }
@@ -160,7 +116,7 @@ export function createWebClawServer(options: { wsClient: WebSocketClient }): Mcp
       tabId: z.number().int().optional().describe('Target tab ID'),
     },
     async ({ ref, snapshotId, tabId }) => {
-      const response = await requestWithSessionTab('hover', { ref, snapshotId }, tabId);
+      const response = await session.requestWithSessionTab('hover', { ref, snapshotId }, tabId);
       if (response.type === 'error') {
         return formatErrorResponse(response.payload);
       }
@@ -182,7 +138,7 @@ export function createWebClawServer(options: { wsClient: WebSocketClient }): Mcp
       tabId: z.number().int().optional().describe('Target tab ID'),
     },
     async ({ ref, text, snapshotId, clearFirst, tabId }) => {
-      const response = await requestWithSessionTab('typeText', {
+      const response = await session.requestWithSessionTab('typeText', {
         ref,
         text,
         snapshotId,
@@ -208,7 +164,7 @@ export function createWebClawServer(options: { wsClient: WebSocketClient }): Mcp
       tabId: z.number().int().optional().describe('Target tab ID'),
     },
     async ({ ref, value, snapshotId, tabId }) => {
-      const response = await requestWithSessionTab('selectOption', {
+      const response = await session.requestWithSessionTab('selectOption', {
         ref,
         value,
         snapshotId,
@@ -230,7 +186,7 @@ export function createWebClawServer(options: { wsClient: WebSocketClient }): Mcp
       tabId: z.number().int().optional().describe('Target tab ID'),
     },
     async ({ tabId }) => {
-      const response = await requestWithSessionTab('listWebMCPTools', {}, tabId);
+      const response = await session.requestWithSessionTab('listWebMCPTools', {}, tabId);
       if (response.type === 'error') {
         return formatErrorResponse(response.payload);
       }
@@ -282,7 +238,7 @@ export function createWebClawServer(options: { wsClient: WebSocketClient }): Mcp
       tabId: z.number().int().optional().describe('Target tab ID'),
     },
     async ({ toolName, args, tabId }) => {
-      const response = await requestWithSessionTab('invokeWebMCPTool', {
+      const response = await session.requestWithSessionTab('invokeWebMCPTool', {
         toolName,
         args,
       }, tabId);
@@ -310,7 +266,7 @@ export function createWebClawServer(options: { wsClient: WebSocketClient }): Mcp
       tabId: z.number().int().optional().describe('Target tab ID'),
     },
     async ({ tabId }) => {
-      const response = await requestWithSessionTab('screenshot', {}, tabId);
+      const response = await session.requestWithSessionTab('screenshot', {}, tabId);
       if (response.type === 'error') {
         return formatErrorResponse(response.payload);
       }
@@ -335,7 +291,7 @@ export function createWebClawServer(options: { wsClient: WebSocketClient }): Mcp
       url: z.string().url().optional().describe('URL to open (defaults to new tab page)'),
     },
     async ({ url }) => {
-      const response = await wsClient.requestWithRetry('newTab', { url });
+      const response = await session.requestDirect('newTab', { url });
       if (response.type === 'error') {
         return formatErrorResponse(response.payload);
       }
@@ -355,7 +311,7 @@ export function createWebClawServer(options: { wsClient: WebSocketClient }): Mcp
     'List all open browser tabs',
     {},
     async () => {
-      const response = await wsClient.requestWithRetry('listTabs', {});
+      const response = await session.requestDirect('listTabs', {});
       if (response.type === 'error') {
         return formatErrorResponse(response.payload);
       }
@@ -382,7 +338,7 @@ export function createWebClawServer(options: { wsClient: WebSocketClient }): Mcp
       tabId: z.number().int().describe('Tab ID to switch to'),
     },
     async ({ tabId }) => {
-      const response = await wsClient.requestWithRetry('switchTab', { tabId });
+      const response = await session.requestDirect('switchTab', { tabId });
       if (response.type === 'error') {
         return formatErrorResponse(response.payload);
       }
@@ -404,7 +360,7 @@ export function createWebClawServer(options: { wsClient: WebSocketClient }): Mcp
       tabId: z.number().int().describe('Tab ID to close'),
     },
     async ({ tabId }) => {
-      const response = await wsClient.requestWithRetry('closeTab', { tabId });
+      const response = await session.requestDirect('closeTab', { tabId });
       if (response.type === 'error') {
         return formatErrorResponse(response.payload);
       }
@@ -422,7 +378,7 @@ export function createWebClawServer(options: { wsClient: WebSocketClient }): Mcp
       tabId: z.number().int().optional().describe('Target tab ID (defaults to active tab)'),
     },
     async ({ tabId }) => {
-      const response = await requestWithSessionTab('goBack', {}, tabId);
+      const response = await session.requestWithSessionTab('goBack', {}, tabId);
       if (response.type === 'error') {
         return formatErrorResponse(response.payload);
       }
@@ -441,7 +397,7 @@ export function createWebClawServer(options: { wsClient: WebSocketClient }): Mcp
       tabId: z.number().int().optional().describe('Target tab ID (defaults to active tab)'),
     },
     async ({ tabId }) => {
-      const response = await requestWithSessionTab('goForward', {}, tabId);
+      const response = await session.requestWithSessionTab('goForward', {}, tabId);
       if (response.type === 'error') {
         return formatErrorResponse(response.payload);
       }
@@ -461,7 +417,7 @@ export function createWebClawServer(options: { wsClient: WebSocketClient }): Mcp
       bypassCache: z.boolean().optional().describe('Bypass browser cache (default: false)'),
     },
     async ({ tabId, bypassCache }) => {
-      const response = await requestWithSessionTab('reload', { bypassCache }, tabId);
+      const response = await session.requestWithSessionTab('reload', { bypassCache }, tabId);
       if (response.type === 'error') {
         return formatErrorResponse(response.payload);
       }
@@ -481,7 +437,7 @@ export function createWebClawServer(options: { wsClient: WebSocketClient }): Mcp
       timeoutMs: z.number().int().positive().optional().describe('Maximum wait time in milliseconds (default: 30000)'),
     },
     async ({ tabId, timeoutMs }) => {
-      const response = await requestWithSessionTab('waitForNavigation', { timeoutMs }, tabId);
+      const response = await session.requestWithSessionTab('waitForNavigation', { timeoutMs }, tabId);
       if (response.type === 'error') {
         return formatErrorResponse(response.payload);
       }
@@ -504,7 +460,7 @@ export function createWebClawServer(options: { wsClient: WebSocketClient }): Mcp
       snapshotId: z.string().min(1).optional().describe('Snapshot ID (required when using ref)'),
     },
     async ({ tabId, direction, amount, ref, snapshotId }) => {
-      const response = await requestWithSessionTab('scrollPage', {
+      const response = await session.requestWithSessionTab('scrollPage', {
         direction,
         amount,
         ref,
@@ -545,7 +501,7 @@ export function createWebClawServer(options: { wsClient: WebSocketClient }): Mcp
         return { name: f.name, mimeType: f.mimeType, base64Data: data.toString('base64') };
       });
 
-      const response = await requestWithSessionTab('dropFiles', {
+      const response = await session.requestWithSessionTab('dropFiles', {
         ref,
         snapshotId,
         files: resolvedFiles,
@@ -570,15 +526,7 @@ export function createWebClawServer(options: { wsClient: WebSocketClient }): Mcp
       tabId: z.number().int().optional().describe('Target tab ID (defaults to active tab)'),
     },
     async ({ action, promptText, tabId }) => {
-      // Don't auto-create a session tab for handle_dialog — the dialog
-      // lives on an existing tab.  Use: user-specified > session > omit
-      // (extension falls back to the active tab when tabId is undefined).
-      const resolvedTabId = tabId ?? sessionTabId ?? undefined;
-      const response = await wsClient.requestWithRetry('handleDialog', {
-        action,
-        promptText,
-        tabId: resolvedTabId,
-      });
+      const response = await session.requestDialog({ action, promptText }, tabId);
       if (response.type === 'error') {
         return formatErrorResponse(response.payload);
       }
@@ -621,7 +569,7 @@ export function createWebClawServer(options: { wsClient: WebSocketClient }): Mcp
       tabId: z.number().int().optional().describe('Target tab ID (defaults to active tab)'),
     },
     async ({ expression, tabId }) => {
-      const response = await requestWithSessionTab('evaluate', { expression }, tabId);
+      const response = await session.requestWithSessionTab('evaluate', { expression }, tabId);
       if (response.type === 'error') {
         return formatErrorResponse(response.payload);
       }

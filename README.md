@@ -24,7 +24,36 @@ WebClaw runs as a **Chrome extension**, so it sees exactly what you see — cook
 
 ## Quick Start
 
-### 1. Configure your MCP client
+### 1. Use the local CLI
+
+Install and run the local daemon-backed CLI:
+
+```bash
+npx webclaw open https://wikipedia.org
+npx webclaw snapshot
+```
+
+The first command starts `webclawd` automatically, binds the Chrome extension bridge, and keeps session state between CLI calls.
+
+Commands mirror the core browser actions:
+
+```bash
+npx webclaw open https://example.com
+npx webclaw snapshot
+npx webclaw click @e2
+npx webclaw type @e3 "hello"
+npx webclaw tabs list
+npx webclaw daemon status
+```
+
+Use named sessions when you want isolated flows:
+
+```bash
+npx webclaw --session docs open https://developer.chrome.com
+npx webclaw --session docs snapshot
+```
+
+### 2. Configure your MCP client (optional compatibility mode)
 
 <details open>
 <summary><b>Claude Desktop</b></summary>
@@ -113,7 +142,7 @@ Add to `~/.codeium/windsurf/mcp_config.json`:
 
 </details>
 
-### 2. Load the Chrome extension
+### 3. Load the Chrome extension
 
 1. Download the latest [`webclaw-extension.zip`](https://github.com/kuroko1t/webclaw/releases/latest) from the Releases page and unzip
 2. Open `chrome://extensions/` → enable **Developer mode**
@@ -130,9 +159,16 @@ Then load `packages/extension/dist/` as above.
 
 </details>
 
-### 3. Try it
+### 4. Try it
 
-Restart your MCP client and ask:
+With the CLI:
+
+```bash
+npx webclaw open https://wikipedia.org
+npx webclaw snapshot
+```
+
+With MCP:
 
 > **"Go to wikipedia.org and search for Model Context Protocol"**
 
@@ -248,6 +284,7 @@ pnpm dev          # Watch mode
 ```
 packages/
   shared/          Type definitions, Zod schemas, utilities
+  cli/             Local CLI (`webclaw`) and background daemon (`webclawd`)
   mcp-server/      MCP server with 21 tools, WebSocket bridge
   extension/       Chrome MV3 extension (service worker, content scripts, side panel)
 examples/
