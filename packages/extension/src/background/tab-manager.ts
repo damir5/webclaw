@@ -69,7 +69,7 @@ export class TabManager {
       // Content script not injected yet, inject it
       await chrome.scripting.executeScript({
         target: { tabId },
-        files: ['src/content/content-script.js'],
+        files: ['content/content-script.js'],
       });
     }
 

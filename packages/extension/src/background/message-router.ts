@@ -240,6 +240,25 @@ export class MessageRouter {
     });
   }
 
+  private async waitForHistoryNavigation(
+    tabId: number,
+    previousUrl: string | undefined,
+    timeoutMs = 10_000,
+  ): Promise<void> {
+    const deadline = Date.now() + timeoutMs;
+
+    while (Date.now() < deadline) {
+      const tab = await chrome.tabs.get(tabId);
+      if (tab.status === 'complete' && tab.url !== previousUrl) {
+        return;
+      }
+
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+
+    throw new Error(`Navigation timed out after ${timeoutMs}ms`);
+  }
+
   private async handleNavigate(params: NavigateToParams): Promise<unknown> {
     const tabId = await this.tabManager.getTargetTabId(params.tabId);
     await chrome.tabs.update(tabId, { url: params.url });
@@ -379,35 +398,45 @@ export class MessageRouter {
 
   private async handleGoBack(params: GoBackParams): Promise<unknown> {
     const tabId = await this.tabManager.getTargetTabId(params.tabId);
-    // Use history.back() via executeScript for broader compatibility
-    const [result] = await chrome.scripting.executeScript({
-      target: { tabId },
-      func: () => ({ length: history.length }),
-    });
-    if (result?.result?.length <= 1) {
-      throw new Error('No previous page in navigation history');
+    const currentTab = await chrome.tabs.get(tabId);
+    const previousUrl = currentTab.url;
+
+    if (typeof chrome.tabs.goBack === 'function') {
+      await chrome.tabs.goBack(tabId);
+    } else {
+      const [result] = await chrome.scripting.executeScript({
+        target: { tabId },
+        func: () => ({ length: history.length }),
+      });
+      if (result?.result?.length <= 1) {
+        throw new Error('No previous page in navigation history');
+      }
+      await chrome.scripting.executeScript({
+        target: { tabId },
+        func: () => { history.back(); },
+      });
     }
-    await chrome.scripting.executeScript({
-      target: { tabId },
-      func: () => { history.back(); },
-    });
-    // Wait for the navigation to start and complete
-    await new Promise((r) => setTimeout(r, 100));
-    await this.waitForTabLoad(tabId, 10_000);
+
+    await this.waitForHistoryNavigation(tabId, previousUrl);
     const tab = await chrome.tabs.get(tabId);
     return { url: tab.url, title: tab.title, tabId };
   }
 
   private async handleGoForward(params: GoForwardParams): Promise<unknown> {
     const tabId = await this.tabManager.getTargetTabId(params.tabId);
-    // Use history.forward() via executeScript for broader compatibility
-    await chrome.scripting.executeScript({
-      target: { tabId },
-      func: () => { history.forward(); },
-    });
-    // Wait for the navigation to start and complete
-    await new Promise((r) => setTimeout(r, 100));
-    await this.waitForTabLoad(tabId, 10_000);
+    const currentTab = await chrome.tabs.get(tabId);
+    const previousUrl = currentTab.url;
+
+    if (typeof chrome.tabs.goForward === 'function') {
+      await chrome.tabs.goForward(tabId);
+    } else {
+      await chrome.scripting.executeScript({
+        target: { tabId },
+        func: () => { history.forward(); },
+      });
+    }
+
+    await this.waitForHistoryNavigation(tabId, previousUrl);
     const tab = await chrome.tabs.get(tabId);
     return { url: tab.url, title: tab.title, tabId };
   }

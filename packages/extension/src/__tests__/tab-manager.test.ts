@@ -84,7 +84,7 @@ describe('TabManager', () => {
       await tabManager.sendToContentScript(7, { action: 'snapshot' });
       expect(mockExecuteScript).toHaveBeenCalledWith({
         target: { tabId: 7 },
-        files: ['src/content/content-script.js'],
+        files: ['content/content-script.js'],
       });
     });
 

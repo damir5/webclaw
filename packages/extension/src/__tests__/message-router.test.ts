@@ -328,17 +328,16 @@ describe('MessageRouter', () => {
       expect(mockTabsRemove).toHaveBeenCalledWith(3);
     });
 
-    it('routes goBack via executeScript history.back()', async () => {
-      // First call: history.length check; second call: history.back()
-      mockScriptingExecuteScript
-        .mockResolvedValueOnce([{ result: { length: 3 } }])
-        .mockResolvedValueOnce([{ result: undefined }]);
-      mockTabsGet.mockResolvedValue({ id: 1, url: 'https://prev.com', title: 'Prev' });
-      mockTabsOnUpdated.addListener.mockImplementation((listener: Function) => {
-        setTimeout(() => listener(1, { status: 'complete' }), 0);
-      });
+    it('routes goBack via chrome.tabs.goBack and waits for the URL to change', async () => {
+      vi.useFakeTimers();
+      mockTabsGoBack.mockResolvedValue(undefined);
+      mockTabsGet
+        .mockResolvedValueOnce({ id: 1, url: 'https://current.com', title: 'Current', status: 'complete' })
+        .mockResolvedValueOnce({ id: 1, url: 'https://current.com', title: 'Current', status: 'loading' })
+        .mockResolvedValueOnce({ id: 1, url: 'https://prev.com', title: 'Prev', status: 'complete' })
+        .mockResolvedValueOnce({ id: 1, url: 'https://prev.com', title: 'Prev', status: 'complete' });
 
-      const result = await router.handleBridgeRequest({
+      const resultPromise = router.handleBridgeRequest({
         id: 'req-back',
         type: 'request',
         method: 'goBack',
@@ -346,21 +345,59 @@ describe('MessageRouter', () => {
         timestamp: Date.now(),
       });
 
+      await vi.advanceTimersByTimeAsync(100);
+      const result = await resultPromise;
+
+      expect(result.type).toBe('response');
+      expect(mockTabsGoBack).toHaveBeenCalledWith(1);
+      expect((result.payload as { url: string }).url).toBe('https://prev.com');
+      vi.useRealTimers();
+    });
+
+    it('falls back to history.back() when chrome.tabs.goBack is unavailable', async () => {
+      vi.useFakeTimers();
+      const originalGoBack = chrome.tabs.goBack;
+      // @ts-expect-error testing fallback path
+      chrome.tabs.goBack = undefined;
+      mockScriptingExecuteScript
+        .mockResolvedValueOnce([{ result: { length: 3 } }])
+        .mockResolvedValueOnce([{ result: undefined }]);
+      mockTabsGet
+        .mockResolvedValueOnce({ id: 1, url: 'https://current.com', title: 'Current', status: 'complete' })
+        .mockResolvedValueOnce({ id: 1, url: 'https://current.com', title: 'Current', status: 'loading' })
+        .mockResolvedValueOnce({ id: 1, url: 'https://prev.com', title: 'Prev', status: 'complete' })
+        .mockResolvedValueOnce({ id: 1, url: 'https://prev.com', title: 'Prev', status: 'complete' });
+
+      const resultPromise = router.handleBridgeRequest({
+        id: 'req-back-fallback',
+        type: 'request',
+        method: 'goBack',
+        payload: {},
+        timestamp: Date.now(),
+      });
+
+      await vi.advanceTimersByTimeAsync(100);
+      const result = await resultPromise;
+
       expect(result.type).toBe('response');
       expect(mockScriptingExecuteScript).toHaveBeenCalledTimes(2);
       expect(mockScriptingExecuteScript).toHaveBeenCalledWith(
         expect.objectContaining({ target: { tabId: 1 } })
       );
+      chrome.tabs.goBack = originalGoBack;
+      vi.useRealTimers();
     });
 
-    it('routes goForward via executeScript history.forward()', async () => {
-      mockScriptingExecuteScript.mockResolvedValue([{ result: undefined }]);
-      mockTabsGet.mockResolvedValue({ id: 1, url: 'https://next.com', title: 'Next' });
-      mockTabsOnUpdated.addListener.mockImplementation((listener: Function) => {
-        setTimeout(() => listener(1, { status: 'complete' }), 0);
-      });
+    it('routes goForward via chrome.tabs.goForward and waits for the URL to change', async () => {
+      vi.useFakeTimers();
+      mockTabsGoForward.mockResolvedValue(undefined);
+      mockTabsGet
+        .mockResolvedValueOnce({ id: 1, url: 'https://current.com', title: 'Current', status: 'complete' })
+        .mockResolvedValueOnce({ id: 1, url: 'https://current.com', title: 'Current', status: 'loading' })
+        .mockResolvedValueOnce({ id: 1, url: 'https://next.com', title: 'Next', status: 'complete' })
+        .mockResolvedValueOnce({ id: 1, url: 'https://next.com', title: 'Next', status: 'complete' });
 
-      const result = await router.handleBridgeRequest({
+      const resultPromise = router.handleBridgeRequest({
         id: 'req-forward',
         type: 'request',
         method: 'goForward',
@@ -368,10 +405,13 @@ describe('MessageRouter', () => {
         timestamp: Date.now(),
       });
 
+      await vi.advanceTimersByTimeAsync(100);
+      const result = await resultPromise;
+
       expect(result.type).toBe('response');
-      expect(mockScriptingExecuteScript).toHaveBeenCalledWith(
-        expect.objectContaining({ target: { tabId: 1 } })
-      );
+      expect(mockTabsGoForward).toHaveBeenCalledWith(1);
+      expect((result.payload as { url: string }).url).toBe('https://next.com');
+      vi.useRealTimers();
     });
 
     it('routes reload and waits for load', async () => {
