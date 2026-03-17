@@ -5,7 +5,7 @@
 import puppeteer, { type Browser, type Page, type WebWorker } from 'puppeteer-core';
 import { resolve } from 'path';
 import { createServer, type Server, type IncomingMessage, type ServerResponse } from 'http';
-import { readFileSync, mkdtempSync } from 'fs';
+import { existsSync, mkdtempSync } from 'fs';
 import { tmpdir } from 'os';
 
 /** Absolute path to the built extension */
@@ -20,6 +20,9 @@ const DIST_PATH = resolve(__dirname, '../../../dist');
 function findChrome(): string {
   const candidates = [
     process.env.CHROME_PATH,
+    '/Applications/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing',
+    '/Applications/Chromium.app/Contents/MacOS/Chromium',
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
     // Chrome for Testing installed via @puppeteer/browsers
     ...findChromeForTesting(),
     '/usr/bin/chromium-browser',
@@ -28,17 +31,12 @@ function findChrome(): string {
     '/usr/bin/google-chrome-stable',
   ];
   for (const c of candidates) {
-    if (c) {
-      try {
-        readFileSync(c);
-        return c;
-      } catch {
-        continue;
-      }
+    if (c && existsSync(c)) {
+      return c;
     }
   }
   throw new Error(
-    'Chrome for Testing not found. Install via: npx @puppeteer/browsers install chrome@stable --path /tmp/chrome-for-testing',
+    'Chrome for Testing not found. Install via: npx @puppeteer/browsers install chrome@stable --path /tmp/chrome-for-testing or set CHROME_PATH.',
   );
 }
 

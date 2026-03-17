@@ -6,6 +6,7 @@
   "scripts": {
     "build": "vite build && node scripts/post-build.js",
     "dev": "vite build --watch",
+    "package": "node scripts/package-extension.js",
     "test": "vitest run",
     "test:unit": "vitest run --exclude 'src/__tests__/e2e/**'",
     "test:e2e": "vitest run src/__tests__/e2e/",
